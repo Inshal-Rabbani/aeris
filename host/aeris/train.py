@@ -94,8 +94,28 @@ def split(items):
     if len(persons) >= 2:
         te = [i for i in items if i[0] == persons[-1]]; pool = [i for i in items if i[0] != persons[-1]]
         how = f"test person = {persons[-1]}"
-        va = [i for i in pool if i[1] % 6 == 5] or te
-        tr = [i for i in pool if i not in va] or pool
+        # load() assigns a unique file index to each take. Keep the usual
+        # sixth-file rule, but reserve at least one training take per class.
+        files_by_class = {k: set() for k in present}
+        for item in pool:
+            files_by_class[item[2]].add(item[1])
+        val_files = set()
+        for label, files in files_by_class.items():
+            if not files:
+                raise SystemExit(f"No training takes for {CLASSES[label]} outside test person {persons[-1]}.")
+            chosen = {fi for fi in files if fi % 6 == 5}
+            if chosen == files:
+                chosen.remove(min(files))
+            val_files.update(chosen)
+
+        # Never use the test participant to select a checkpoint.
+        if not val_files:
+            spare = [max(files) for files in files_by_class.values() if len(files) > 1]
+            if not spare:
+                raise SystemExit("Record an additional take outside the test person for validation.")
+            val_files.add(max(spare))
+        tr = [i for i in pool if i[1] not in val_files]
+        va = [i for i in pool if i[1] in val_files]
     else:
         # Keep a held-out take from every class; tiny pilot sets use train loss
         # for early stopping so the model still sees more than one take/class.
